@@ -1,0 +1,7 @@
+{
+  "name": "MECHATRONICS HUB",
+  "description": "A professional management system for a mechatronics club featuring project tracking, team management, and admin-led member approvals.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
