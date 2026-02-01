@@ -1,0 +1,118 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mechatronics Project Hub - Home</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <style>
+        .hero-section {
+            background: linear-gradient(rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.7)), url('{{ url_for("static", filename="images/mechatronics_bg.jpg") }}'); /* Shyiramo ishusho ya Mechatronics */
+            background-size: cover;
+            background-position: center;
+            color: white;
+            padding: 100px 0;
+            text-align: center;
+        }
+        .project-card {
+            transition: transform 0.3s ease-in-out;
+        }
+        .project-card:hover {
+            transform: scale(1.03);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-expand-lg navbar-light bg-light shadow-sm">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="#">MECHATRONICS HUB</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link active" aria-current="page" href="{{ url_for('index') }}">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#projects">Projects</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="btn btn-primary btn-sm ms-3" href="{{ url_for('login') }}">Team Login</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <header class="hero-section">
+        <div class="container">
+            <h1 class="display-3 fw-bold">Professional Mechatronics Project Management</h1>
+            <p class="lead">Gucunga, Gukorana, no Kwerekana imishinga yacu ikoresheje uburyo bugezweho (IoT, Robotics, Automation).</p>
+            <a href="#projects" class="btn btn-warning btn-lg mt-3">Reba Imishinga Igezweho</a>
+        </div>
+    </header>
+
+    <section id="about" class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-md-6">
+                    <h2 class="fw-bold text-primary">Twiga Mechatronics</h2>
+                    <p>Iyi ni Portal y'umwuga yagenewe abanyeshuri ba Mechatronics. Igamije gutunganya neza imikorere y'amatsinda yacu, gukurikirana ibyiciro by'umurimo (Task Tracking), no gucunga amasiba (Attendance) mu buryo bugezweho.</p>
+                    <p>**Intego Yacu:** Gukora umushinga ugezweho, ukomeye kandi ushobora gukoreshwa mu nganda (Industry-level project).</p>
+                </div>
+                <div class="col-md-6 d-flex align-items-center justify-content-center">
+                    <img src="{{ url_for('static', filename='images/mechatronics_logo.png') }}" alt="Mechatronics Logo" class="img-fluid" style="max-height: 150px;">
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="projects" class="py-5 bg-light">
+        <div class="container">
+            <h2 class="text-center fw-bold mb-5">Imishinga Iri Gukorwa</h2>
+            <div class="row">
+                <div class="col-md-4 mb-4">
+                    <div class="card project-card h-100">
+                        <div class="card-body">
+                            <h5 class="card-title text-success">Automated Sorting System (IoT)</h5>
+                            <p class="card-text">Gushyiraho system ikoresha cameras na AI mu gutandukanya ibicuruzwa.</p>
+                            <span class="badge bg-primary">Phase: Design & Simulation</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4 mb-4">
+                    <div class="card project-card h-100">
+                        <div class="card-body">
+                            <h5 class="card-title text-success">6-DOF Robotic Arm for Welding</h5>
+                            <p class="card-text">Robot-Arm ikoreshwa mu gusudira mu buryo bwikora (Automation).</p>
+                            <span class="badge bg-warning text-dark">Phase: Fabrication</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4 mb-4">
+                    <div class="card project-card h-100">
+                        <div class="card-body">
+                            <h5 class="card-title text-success">Smart Energy Harvesting Bike</h5>
+                            <p class="card-text">Igare rifite uburyo bwo kwihahira amashanyarazi mu gihe rigenda.</p>
+                            <span class="badge bg-danger">Phase: Testing & Report</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="bg-dark text-white py-4">
+        <div class="container text-center">
+            <p>&copy; 2025 Mechatronics Student Team. All Rights Reserved.</p>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

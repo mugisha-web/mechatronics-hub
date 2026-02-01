@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="rw">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mechatronics Hub – Login</title>
+
+    <!-- CSS & Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <style>
+        :root {
+            --primary-color: #00bcd4;
+            --secondary-color: #f1c40f;
+            --dark-bg: #151520;
+            --card-bg: #212533;
+            --text-color: #ecf0f1;
+        }
+
+        body {
+            background-color: var(--dark-bg);
+            background-image: url('https://source.unsplash.com/1600x900/?circuit,technology');
+            background-size: cover;
+            background-position: center;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        body::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 0;
+        }
+
+        .login-container {
+            position: relative;
+            z-index: 10;
+        }
+
+        .login-card {
+            background-color: var(--card-bg);
+            border: 1px solid #34495e;
+            border-left: 5px solid var(--primary-color);
+            box-shadow: 0 0 25px rgba(0,188,212,0.2);
+        }
+
+        .form-control {
+            background-color: #1e2430;
+            border: 1px solid #34495e;
+            color: var(--text-color);
+        }
+
+        .btn-mecha {
+            background-color: var(--primary-color);
+            font-weight: bold;
+            color: black;
+        }
+
+        .btn-mecha:hover {
+            background-color: #0097a7;
+            color: white;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container login-container">
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-4">
+            <div class="card p-4 login-card">
+
+                <div class="card-header text-center bg-transparent border-0">
+                    <i class="fas fa-microchip fa-3x text-secondary"></i>
+                    <h3 class="mt-2 text-primary">Mechatronics Hub Login</h3>
+                    <p class="text-muted small">Kwinjira muri System</p>
+                </div>
+
+                <div id="login-status"></div>
+
+                <form id="login-form">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Email</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-dark border-secondary text-primary">
+                                <i class="fas fa-envelope"></i>
+                            </span>
+                            <input type="email" class="form-control" id="email" placeholder="Injiza Email" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold">Password</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-dark border-secondary text-primary">
+                                <i class="fas fa-lock"></i>
+                            </span>
+                            <input type="password" class="form-control" id="password" placeholder="Injiza Password" required>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-mecha w-100 py-2">
+                        <i class="fas fa-sign-in-alt me-2"></i> Kwinjira
+                    </button>
+                </form>
+
+                <div class="mt-4 text-center">
+                    <p class="text-muted small">Nta account ufite?</p>
+                    <a href="signup.html" class="text-primary fw-bold">Kwiyandikisha hano</a>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<!-- JS + Firebase SDK -->
+<script type="module">
+    // ====================== FIREBASE CONFIG ======================
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword } 
+    from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyDCiBxznbSn2SLKBMKtZ_CTkb3gJAioWJ8",
+        authDomain: "mechatronics-hub.firebaseapp.com",
+        projectId: "mechatronics-hub",
+        storageBucket: "mechatronics-hub.appspot.com",
+        messagingSenderId: "1078808771980",
+        appId: "1:1078808771980:web:20e83587caccd34137eaa9"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+
+    // ====================== LOGIN FORM ======================
+    const form = document.getElementById("login-form");
+    const statusBox = document.getElementById("login-status");
+
+    function showMessage(type, message) {
+        statusBox.innerHTML = `
+            <div class="alert alert-${type} alert-dismissible fade show mt-2">
+                ${message}
+                <button class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        `;
+    }
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const email = document.getElementById("email").value.trim();
+        const password = document.getElementById("password").value;
+
+        const btn = form.querySelector("button");
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Turimo...';
+
+        try {
+            const userCredential = await signInWithEmailAndPassword(auth, email, password);
+            const user = userCredential.user;
+
+            if (!user.emailVerified) {
+                showMessage("warning", "⚠️ Email yawe ntiraverifiye! Reba email yo kuguhesha verification link.");
+                btn.disabled = false;
+                btn.innerHTML = 'Kwinjira';
+                return;
+            }
+
+            showMessage("success", "✅ Murakaze neza! Turakwinjiza...");
+            setTimeout(() => {
+                window.location.href = "dashboard.html";
+            }, 1500);
+
+        } catch (err) {
+            showMessage("danger", "❌ Ikosa: " + err.message);
+            btn.disabled = false;
+            btn.innerHTML = 'Kwinjira';
+        }
+    });
+
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>

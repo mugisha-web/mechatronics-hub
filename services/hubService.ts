@@ -155,6 +155,14 @@ export const hubService = {
     });
   },
 
+  // Fix: Added missing updateTeam method
+  async updateTeam(id: string, updates: Partial<Team>) {
+    return db.collection('teams').doc(id).update({
+      ...updates,
+      updatedAt: Date.now()
+    });
+  },
+
   async deleteTeam(teamId: string) {
     return db.collection('teams').doc(teamId).delete();
   },

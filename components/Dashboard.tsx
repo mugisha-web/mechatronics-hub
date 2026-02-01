@@ -79,12 +79,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user }) => {
     setIsAiLoading(true);
     setAiResponse('');
     try {
+      // Corrected: Initializing GoogleGenAI with named parameter apiKey as per guidelines
       const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      // Corrected: Used 'gemini-3-pro-preview' as the model name for complex mechatronics tasks
       const response = await ai.models.generateContent({
-        model: 'muganga-ai-pro-preview',
+        model: 'gemini-3-pro-preview',
         contents: aiPrompt,
         config: { systemInstruction: "You are an expert mechatronics engineering assistant. Help engineers with hardware, code, and mechanical design. Be technical and concise." }
       });
+      // Corrected: Using .text property directly as it is not a method
       setAiResponse(response.text || 'No response generated.');
     } catch (err) {
       setAiResponse('Error contacting the Hub Brain node.');

@@ -1,0 +1,269 @@
+import os
+from flask import (
+    Flask, render_template, request, redirect, url_for, session, flash
+)
+from dotenv import load_dotenv
+
+# Supabase Client Library
+from supabase import create_client, Client
+
+# Load environment variables from .env file (Iyi igomba kuba iri muri Root Directory)
+load_dotenv()
+
+# Get keys from the .env file
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+SECRET_KEY = os.getenv("SECRET_KEY")
+
+# ----------------------------------------------------------------------
+# SUPABASE CLIENT SETUP
+# ----------------------------------------------------------------------
+# Create Supabase Client connection
+try:
+    # Ubu turakoresha Keys wampaye muri .env
+    supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+except Exception as e:
+    print(f"ERROR: Supabase Client could not be initialized. Check .env file. Details: {e}")
+    exit(1)
+
+# Flask Setup
+app = Flask(__name__)
+app.secret_key = SECRET_KEY 
+
+# ----------------------------------------------------------------------
+# SECURITY DECORATOR: REQUIRED ROLE
+# ----------------------------------------------------------------------
+# Iyi ifasha kugenzura niba user yinjiyemo kandi afite Role ikwiye
+def role_required(allowed_roles):
+    def wrapper(f):
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                flash("Ugomba kwinjira mbere yo kugera kuri iyi page.", 'warning')
+                return redirect(url_for('login'))
+            
+            if session.get('role') not in allowed_roles:
+                flash("Ntabwo wemerewe kwinjira muri iyi Page (Access denied).", 'danger')
+                return redirect(url_for('dashboard'))
+            
+            return f(*args, **kwargs)
+        decorated_function.__name__ = f.__name__
+        return decorated_function
+    return wrapper
+
+# ----------------------------------------------------------------------
+# 1. INDEX ROUTE
+# ----------------------------------------------------------------------
+@app.route('/')
+def index():
+    if 'user_id' in session:
+        if session.get('role') in ['Team_Lead', 'Discipline_Officer', 'Technical_Manager']:
+            return redirect(url_for('admin_dashboard'))
+        return redirect(url_for('dashboard'))
+        
+    return render_template('index.html') # Uzakenera 'index.html'
+
+# ----------------------------------------------------------------------
+# 2. LOGIN ROUTE
+# ----------------------------------------------------------------------
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+        
+        try:
+            # Gushakisha user muri Table ya 'users'
+            response = supabase.table('users').select('*').eq('username', username).single().execute()
+            user = response.data
+            
+            if user['password'] == password: 
+                
+                if not user['is_active']:
+                    flash("Account yawe yakuweho muri Team.", 'danger')
+                    return redirect(url_for('login'))
+                
+                # Gushyiramo Session
+                session['user_id'] = user['id']
+                session['username'] = user['username']
+                session['role'] = user['role'] 
+                
+                flash(f"Ikaze, {user['username']}!", 'success')
+                
+                if user['role'] in ['Team_Lead', 'Discipline_Officer', 'Technical_Manager']:
+                    return redirect(url_for('admin_dashboard'))
+                
+                return redirect(url_for('dashboard'))
+            else:
+                flash('Ijambo ry’ibanga ntiryumvikana. Subira ugerageze.', 'danger')
+                
+        except Exception:
+            flash(f"Username '{username}' ntabwo ibaho.", 'danger')
+
+    return render_template('login.html')
+
+# ----------------------------------------------------------------------
+# 3. SIGNUP ROUTE
+# ----------------------------------------------------------------------
+@app.route('/signup', methods=['GET', 'POST'])
+def signup():
+    # 1. Gufata List ya Teams
+    try:
+        teams_response = supabase.table('teams').select('id, team_name, team_focus').execute()
+        teams_list = teams_response.data
+    except Exception:
+        flash("Hari ikibazo cya Database: Teams ntizabashije gushakishwa.", 'danger')
+        teams_list = []
+        
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+        team_id = request.form['team_id']
+        
+        # 2. Gushyiramo Umukoresha Mushya
+        try:
+            new_user_payload = {
+                'username': username,
+                'password': password,
+                'team_id': team_id,
+                'role': 'Team_Member', 
+                'is_active': True
+            }
+            
+            response = supabase.table('users').insert(new_user_payload).execute()
+            
+            if response.data:
+                flash(f"Account yawe, '{username}', yaremanywe neza! Ubu urashobora kwinjira.", 'success')
+                return redirect(url_for('login'))
+            else:
+                flash("Kwandikisha byanze kubera ikosa rya Supabase.", 'danger')
+                
+        except Exception as e:
+            if "duplicate key value violates unique constraint" in str(e):
+                 flash(f"Username '{username}' isanzwe ibaho. Hitamo indi.", 'danger')
+            else:
+                 flash(f"Error yo Kwandikisha. Reba logs.", 'danger')
+            
+    return render_template('signup.html', teams=teams_list)
+
+# ----------------------------------------------------------------------
+# 4. LOGOUT ROUTE
+# ----------------------------------------------------------------------
+@app.route('/logout')
+def logout():
+    session.pop('user_id', None)
+    session.pop('username', None)
+    session.pop('role', None)
+    flash("Wasohotse neza.", 'info')
+    return redirect(url_for('index'))
+
+# ----------------------------------------------------------------------
+# 5. USER DASHBOARD
+# ----------------------------------------------------------------------
+@app.route('/dashboard', methods=['GET', 'POST'])
+@role_required(['Team_Member'])
+def dashboard():
+    user_id = session.get('user_id')
+    
+    # -------------------------------------------------
+    # A. LOGIC YO KUBAKA SERVICE REQUEST (POST)
+    # -------------------------------------------------
+    if request.method == 'POST' and 'form_type' in request.form and request.form['form_type'] == 'service_request':
+        request_type = request.form.get('request_type')
+        subject = request.form.get('subject')
+        details = request.form.get('details')
+        
+        request_payload = {
+            'requester_id': user_id,
+            'request_type': request_type,
+            'subject': subject,
+            'details': details,
+            'status': 'Pending'
+        }
+        
+        try:
+            response = supabase.table('service_requests').insert(request_payload).execute()
+            if response.data:
+                flash(f"Service Request/Idea '{subject}' yoherejwe neza! Murategereze igisubizo.", 'success')
+            else:
+                flash("Kwohereza Service Request byanze.", 'danger')
+        except Exception as e:
+            flash(f"Error yo kwohereza: {e}", 'danger')
+            
+        return redirect(url_for('dashboard'))
+
+    # -------------------------------------------------
+    # B. LOGIC YO GUFATA AMAKURU YOSE (GET)
+    # -------------------------------------------------
+    
+    # 1. Amakuru y'Umukoresha n'ikipe ye
+    user_info = {}
+    team_name = "Error Fetching Team"
+    try:
+        user_data_res = supabase.table('users').select('*, team:team_id(team_name, team_focus)').eq('id', user_id).single().execute()
+        user_info = user_data_res.data
+        team_name = user_info['team']['team_name'] if user_info.get('team') else "Nta Team Irahari"
+    except Exception:
+        pass
+        
+    # 2. Attendance Y'Umukoresha (Iheruka 10)
+    attendance_history = []
+    try:
+        attendance_res = supabase.table('attendance').select('*').eq('user_id', user_id).order('date', desc=True).limit(10).execute()
+        attendance_history = attendance_res.data
+    except Exception:
+        pass
+        
+    # 3. Gushaka Amanota Yuzuye n'Ibihano
+    total_penalty = 0
+    present_days = 0
+    total_marks_value = 0
+    
+    try:
+        # Total Penalty na Present Days
+        penalty_res = supabase.table('attendance').select('penalty_points', 'is_present').eq('user_id', user_id).execute()
+        for record in penalty_res.data:
+            total_penalty += record.get('penalty_points', 0)
+            if record.get('is_present') == True:
+                present_days += 1
+    except Exception:
+        pass 
+
+    try:
+        # Total Marks
+        marks_res = supabase.table('marks_and_scoring').select('mark_value').eq('user_id', user_id).execute()
+        for mark in marks_res.data:
+            total_marks_value += mark.get('mark_value', 0)
+    except Exception:
+        pass 
+        
+    final_score = total_marks_value - total_penalty
+
+    return render_template(
+        'dashboard.html', 
+        username=session.get('username'),
+        role=session.get('role'),
+        is_active=user_info.get('is_active', False),
+        team_name=team_name,
+        team_focus=user_info.get('team', {}).get('team_focus', 'N/A'),
+        attendance_history=attendance_history,
+        total_penalty=total_penalty,
+        final_score=final_score,
+        present_days=present_days
+    )
+
+# ----------------------------------------------------------------------
+# 6. ADMIN DASHBOARD (Manda Ikurikira)
+# ----------------------------------------------------------------------
+@app.route('/admin', methods=['GET', 'POST'])
+@role_required(['Team_Lead', 'Discipline_Officer', 'Technical_Manager'])
+def admin_dashboard():
+    # Ubu ni Igice Kigomba Gukurikiraho: Logic yo gucunga Attendance, Announcements, n'ibindi.
+    flash("Iyi ni Admin Dashboard. Ubu tuvuye kuri User Dashboard, tugiye kubaka logic y'Aba Admin.", 'info')
+    return render_template('admin_dashboard.html', username=session['username'], role=session['role'])
+
+
+# ----------------------------------------------------------------------
+# RUN APP
+# ----------------------------------------------------------------------
+if __name__ == '__main__':
+    app.run(debug=True, host='0.0.0.0')
