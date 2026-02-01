@@ -17,6 +17,7 @@ export interface UserProfile {
   email: string;
   role: UserRole;
   status: UserStatus;
+  approved: boolean;
   emailVerified: boolean;
   createdAt: number;
 }
@@ -42,7 +43,17 @@ export interface Team {
   id: string;
   name: string;
   projectId: string;
+  activeTask: string;
   members: string[]; // uids
+  updatedAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: number;
 }
 
 export interface AttendanceRecord {

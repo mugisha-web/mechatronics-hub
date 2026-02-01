@@ -1,13 +1,11 @@
 
 import { auth, db, googleProvider } from './firebase';
-import { UserProfile, Project, AttendanceRecord, MeetingNote, UserStatus, UserRole, SessionTask } from '../types';
+import { UserProfile, Project, AttendanceRecord, MeetingNote, UserStatus, UserRole, SessionTask, Team, ChatMessage } from '../types';
 
-// The designated system administrator UID
-const SYSTEM_ADMIN_UID = 'Dg8CXp0orYUdaM7ZrcPftItjjwf2';
+// The designated system administrator identity
+export const SYSTEM_ADMIN_EMAIL = 'njyemugisha@gmail.com';
+export const SYSTEM_ADMIN_UID = 'Dg8CXp0orYUdaM7ZrcPftItjjwf2';
 
-/**
- * hubService wraps the data logic using real Firebase SDK calls.
- */
 export const hubService = {
   // Authentication
   async login(email: string, pass: string): Promise<UserProfile> {
@@ -23,13 +21,15 @@ export const hubService = {
     try {
       return await this.getUserProfile(creds.user.uid);
     } catch (e) {
-      const isAdmin = creds.user.uid === SYSTEM_ADMIN_UID;
+      const isRootAdmin = (creds.user.email?.toLowerCase() === SYSTEM_ADMIN_EMAIL.toLowerCase()) || (creds.user.uid === SYSTEM_ADMIN_UID);
+      
       const newUser: UserProfile = {
         uid: creds.user.uid,
-        fullName: creds.user.displayName || 'Google User',
-        email: creds.user.email || '',
-        role: isAdmin ? UserRole.ADMIN : UserRole.MEMBER,
-        status: isAdmin ? UserStatus.ACTIVE : UserStatus.PENDING,
+        fullName: creds.user.displayName || 'Root Admin',
+        email: (creds.user.email || '').toLowerCase(),
+        role: isRootAdmin ? UserRole.ADMIN : UserRole.MEMBER,
+        status: isRootAdmin ? UserStatus.ACTIVE : UserStatus.PENDING,
+        approved: isRootAdmin, 
         emailVerified: true,
         createdAt: Date.now()
       };
@@ -39,16 +39,19 @@ export const hubService = {
   },
 
   async register(fullName: string, email: string, pass: string): Promise<void> {
-    const creds = await auth.createUserWithEmailAndPassword(email, pass);
+    const normalizedEmail = email.toLowerCase();
+    const creds = await auth.createUserWithEmailAndPassword(normalizedEmail, pass);
     if (!creds.user) throw new Error('Registration failed.');
     
-    const isAdmin = creds.user.uid === SYSTEM_ADMIN_UID;
+    const isRootAdmin = normalizedEmail === SYSTEM_ADMIN_EMAIL.toLowerCase();
+
     const newUser: UserProfile = {
       uid: creds.user.uid,
       fullName,
-      email,
-      role: isAdmin ? UserRole.ADMIN : UserRole.MEMBER,
-      status: isAdmin ? UserStatus.ACTIVE : UserStatus.PENDING,
+      email: normalizedEmail,
+      role: isRootAdmin ? UserRole.ADMIN : UserRole.MEMBER,
+      status: isRootAdmin ? UserStatus.ACTIVE : UserStatus.PENDING,
+      approved: isRootAdmin,
       emailVerified: false,
       createdAt: Date.now()
     };
@@ -59,31 +62,33 @@ export const hubService = {
 
   async getUserProfile(uid: string): Promise<UserProfile> {
     const doc = await db.collection('users').doc(uid).get();
+    
     if (!doc.exists) {
-      if (uid === SYSTEM_ADMIN_UID) {
-        const user = auth.currentUser;
+      const user = auth.currentUser;
+      if (user && user.email?.toLowerCase() === SYSTEM_ADMIN_EMAIL.toLowerCase()) {
         const adminProfile: UserProfile = {
           uid: uid,
-          fullName: user?.displayName || 'System Admin',
-          email: user?.email || 'njyemugisha@gmail.com',
+          fullName: user.displayName || 'System Admin',
+          email: user.email.toLowerCase(),
           role: UserRole.ADMIN,
           status: UserStatus.ACTIVE,
-          emailVerified: user?.emailVerified || false,
+          approved: true,
+          emailVerified: user.emailVerified,
           createdAt: Date.now()
         };
         await db.collection('users').doc(uid).set(adminProfile);
         return adminProfile;
       }
-      throw new Error('User profile not found in database.');
+      throw new Error('User profile not found in cluster.');
     }
     
     const data = doc.data() as UserProfile;
-    // Ensure Super Admin always has correct role and status in DB
-    if (uid === SYSTEM_ADMIN_UID && (data.role !== UserRole.ADMIN || data.status !== UserStatus.ACTIVE)) {
-      const updatedData = { ...data, role: UserRole.ADMIN, status: UserStatus.ACTIVE };
-      await db.collection('users').doc(uid).update({ role: UserRole.ADMIN, status: UserStatus.ACTIVE });
-      return updatedData;
+    if (data.email?.toLowerCase() === SYSTEM_ADMIN_EMAIL.toLowerCase() && (!data.approved || data.role !== UserRole.ADMIN)) {
+        const updates = { approved: true, role: UserRole.ADMIN, status: UserStatus.ACTIVE };
+        await db.collection('users').doc(uid).update(updates);
+        return { ...data, ...updates };
     }
+
     return { ...data, uid: data.uid || doc.id };
   },
 
@@ -91,32 +96,70 @@ export const hubService = {
     await auth.signOut();
   },
 
-  // Admin/Staff Actions
-  async approveUser(uid: string) {
-    if (!uid) throw new Error("Missing target UID for approval.");
-    return db.collection('users').doc(uid).update({ status: UserStatus.ACTIVE });
-  },
-
-  async rejectUser(uid: string) {
-    if (!uid) throw new Error("Missing target UID for rejection.");
-    return db.collection('users').doc(uid).update({ status: UserStatus.REJECTED });
-  },
-
-  async adminCreateUser(fullName: string, email: string, role: UserRole) {
-    const tempUid = `invited-${Date.now()}`;
-    const newUser: UserProfile = {
-      uid: tempUid,
-      fullName,
-      email,
-      role,
-      status: UserStatus.ACTIVE,
-      emailVerified: true,
+  // Chat
+  async sendMessage(text: string, user: UserProfile) {
+    if (!text.trim()) return;
+    return db.collection('messages').add({
+      userId: user.uid,
+      userName: user.fullName,
+      text: text,
       createdAt: Date.now()
-    };
-    return db.collection('users').doc(tempUid).set(newUser);
+    });
   },
 
-  // Project Management
+  listenToMessages(callback: (messages: ChatMessage[]) => void) {
+    return db.collection('messages')
+      .orderBy('createdAt', 'desc')
+      .limit(100)
+      .onSnapshot(s => {
+        const msgs = s.docs.map(d => ({ id: d.id, ...d.data() } as ChatMessage)).reverse();
+        callback(msgs);
+      });
+  },
+
+  // Admin/Staff Actions
+  async approveUser(uid: string, role: UserRole = UserRole.MEMBER) {
+    return db.collection('users').doc(uid).update({ 
+      status: UserStatus.ACTIVE,
+      approved: true,
+      role: role
+    });
+  },
+
+  async updateUserStatusAndApproval(uid: string, status: UserStatus, approved: boolean) {
+    const doc = await db.collection('users').doc(uid).get();
+    if (doc.exists && doc.data()?.email?.toLowerCase() === SYSTEM_ADMIN_EMAIL.toLowerCase()) {
+      if (!approved || status !== UserStatus.ACTIVE) {
+        throw new Error("Root Admin security protocols prevent deactivation.");
+      }
+    }
+    return db.collection('users').doc(uid).update({ status, approved });
+  },
+
+  async updateUserRole(uid: string, role: UserRole) {
+    const doc = await db.collection('users').doc(uid).get();
+    if (doc.exists && doc.data()?.email?.toLowerCase() === SYSTEM_ADMIN_EMAIL.toLowerCase()) {
+        throw new Error("Cannot change Root Admin's role.");
+    }
+    return db.collection('users').doc(uid).update({ role });
+  },
+
+  // Teams
+  async createTeam(name: string, projectId: string, activeTask: string, members: string[]) {
+    return db.collection('teams').add({
+      name,
+      projectId,
+      activeTask,
+      members,
+      updatedAt: Date.now()
+    });
+  },
+
+  async deleteTeam(teamId: string) {
+    return db.collection('teams').doc(teamId).delete();
+  },
+
+  // Projects
   async createProject(name: string, description: string) {
     return db.collection('projects').add({
       name,
@@ -127,31 +170,30 @@ export const hubService = {
     });
   },
 
-  async updateProject(projectId: string, updates: Partial<Project>) {
-    return db.collection('projects').doc(projectId).update(updates);
+  async updateProject(id: string, updates: Partial<Project>) {
+    return db.collection('projects').doc(id).update(updates);
   },
 
-  // Session Tasks
+  // Tasks
   async addSessionTask(title: string, description: string) {
-    const user = auth.currentUser;
     return db.collection('tasks').add({
       title,
       description,
       status: 'pending',
       createdAt: Date.now(),
-      createdBy: user?.displayName || user?.email || 'Admin'
+      createdBy: auth.currentUser?.uid || 'system'
     });
   },
 
-  async updateTaskStatus(taskId: string, status: 'pending' | 'completed') {
-    return db.collection('tasks').doc(taskId).update({ status });
+  async updateTaskStatus(id: string, status: 'pending' | 'completed') {
+    return db.collection('tasks').doc(id).update({ status });
   },
 
-  async deleteTask(taskId: string) {
-    return db.collection('tasks').doc(taskId).delete();
+  async deleteTask(id: string) {
+    return db.collection('tasks').doc(id).delete();
   },
 
-  // Attendance Management
+  // Attendance
   async recordAttendance(userId: string, userName: string, status: 'present' | 'absent' | 'excused') {
     return db.collection('attendance').add({
       userId,
@@ -162,14 +204,21 @@ export const hubService = {
     });
   },
 
-  // Real-time Listeners with robust UID handling
+  // Listeners
   listenToPendingUsers(callback: (users: UserProfile[]) => void) {
-    return db.collection('users').where('status', '==', UserStatus.PENDING).onSnapshot(s => {
-      callback(s.docs.map(d => {
-        const data = d.data();
-        return { ...data, uid: data.uid || d.id } as UserProfile;
-      }));
-    });
+    return db.collection('users')
+      .where('approved', '==', false)
+      .where('status', '==', UserStatus.PENDING)
+      .onSnapshot(s => {
+        callback(s.docs.map(d => ({ ...d.data(), uid: d.id } as UserProfile)));
+      });
+  },
+
+  listenToAllUsers(callback: (users: UserProfile[]) => void) {
+    return db.collection('users')
+      .onSnapshot(s => {
+        callback(s.docs.map(d => ({ ...d.data(), uid: d.id } as UserProfile)));
+      });
   },
 
   listenToProjects(callback: (projects: Project[]) => void) {
@@ -180,11 +229,17 @@ export const hubService = {
     return db.collection('tasks').orderBy('createdAt', 'desc').onSnapshot(s => callback(s.docs.map(d => ({ id: d.id, ...d.data() } as SessionTask))));
   },
 
-  listenToMeetings(callback: (meetings: MeetingNote[]) => void) {
-    return db.collection('meetings').orderBy('createdAt', 'desc').onSnapshot(s => callback(s.docs.map(d => ({ id: d.id, ...d.data() } as MeetingNote))));
+  listenToTeams(callback: (teams: Team[]) => void) {
+    return db.collection('teams').orderBy('updatedAt', 'desc').onSnapshot(s => callback(s.docs.map(d => ({ id: d.id, ...d.data() } as Team))));
   },
 
   listenToAttendance(callback: (records: AttendanceRecord[]) => void) {
     return db.collection('attendance').orderBy('createdAt', 'desc').onSnapshot(s => callback(s.docs.map(d => ({ id: d.id, ...d.data() } as AttendanceRecord))));
+  },
+
+  listenToMeetings(callback: (notes: MeetingNote[]) => void) {
+    return db.collection('meetings').orderBy('createdAt', 'desc').onSnapshot(s => {
+      callback(s.docs.map(d => ({ id: d.id, ...d.data() } as MeetingNote)));
+    });
   }
 };

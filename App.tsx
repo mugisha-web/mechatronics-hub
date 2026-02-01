@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { Mail, Lock, User, CheckCircle, ArrowRight, AlertTriangle, Chrome, Clock, Settings } from 'lucide-react';
-import { UserProfile, UserRole, UserStatus, Project } from './types';
-import { auth } from './services/firebase';
+import { UserProfile, UserRole, UserStatus } from './types';
+import { auth, db } from './services/firebase';
 import { hubService } from './services/hubService';
 import LandingPage from './components/LandingPage';
 import Dashboard from './components/Dashboard';
@@ -17,29 +17,47 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let unsubProfile: (() => void) | null = null;
+
     const unsubAuth = auth.onAuthStateChanged(async (user) => {
       if (user) {
-        try {
-          const profile = await hubService.getUserProfile(user.uid);
-          setCurrentUser({ ...profile, emailVerified: user.emailVerified });
-          
-          if (profile.status === UserStatus.ACTIVE) {
-            setView('app');
+        // Set up real-time listener for the user's profile
+        unsubProfile = db.collection('users').doc(user.uid).onSnapshot((doc) => {
+          if (doc.exists) {
+            const profile = doc.data() as UserProfile;
+            const updatedProfile = { ...profile, emailVerified: user.emailVerified };
+            setCurrentUser(updatedProfile);
+            
+            // Check status for view switching
+            if (updatedProfile.status === UserStatus.ACTIVE && updatedProfile.approved) {
+              setView('app');
+            } else {
+              setView('pending');
+            }
           } else {
-            setView('pending');
+            // Handle edge case where profile might not exist yet
+            if (view !== 'register') {
+               setError("User profile not initialized in cluster.");
+            }
           }
-        } catch (e) {
-          setError("Failed to synchronize user profile. Ensure your project is initialized.");
-          auth.signOut();
-        }
+          setLoading(false);
+        }, (err) => {
+          console.error("Profile sync error:", err);
+          setError("Access denied by Hub security protocols.");
+          setLoading(false);
+        });
       } else {
+        if (unsubProfile) unsubProfile();
         setCurrentUser(null);
         if (view !== 'login' && view !== 'register') setView('landing');
+        setLoading(false);
       }
-      setLoading(false);
     });
 
-    return () => unsubAuth();
+    return () => {
+      unsubAuth();
+      if (unsubProfile) unsubProfile();
+    };
   }, [view]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -66,7 +84,7 @@ const App: React.FC = () => {
       const emailInput = (e.target as any).email.value;
       const passInput = (e.target as any).password.value;
       await hubService.register(nameInput, emailInput, passInput);
-      setView('pending');
+      // view logic is handled by onSnapshot
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -88,9 +106,11 @@ const App: React.FC = () => {
 
   if (loading) return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-      <div className="flex flex-col items-center space-y-4">
-        <Settings className="w-12 h-12 text-blue-500 animate-spin" />
-        <p className="text-slate-500 font-bold tracking-widest text-xs uppercase">Initializing Hub...</p>
+      <div className="flex flex-col items-center space-y-6">
+        <Settings className="w-16 h-16 text-blue-500 animate-spin opacity-50" />
+        <div className="text-center">
+          <p className="text-blue-400 font-bold tracking-[0.4em] text-xs uppercase animate-pulse">Syncing Hub Nodes...</p>
+        </div>
       </div>
     </div>
   );
@@ -130,7 +150,7 @@ const App: React.FC = () => {
                   <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Full Identity</label>
                   <div className="relative group">
                     <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500 group-focus-within:text-blue-500 transition-colors" />
-                    <input name="fullName" type="text" required placeholder="e.g. Nicola Tesla" className="w-full bg-slate-900 border border-slate-800 rounded-2xl py-4 pl-12 pr-4 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all" />
+                    <input name="fullName" type="text" required placeholder="e.g. MUGISHA Emmy" className="w-full bg-slate-900 border border-slate-800 rounded-2xl py-4 pl-12 pr-4 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all" />
                   </div>
                 </div>
               )}
@@ -175,7 +195,7 @@ const App: React.FC = () => {
 
       {view === 'pending' && currentUser && (
         <div className="flex-1 flex items-center justify-center p-6 relative z-10">
-          <div className="max-w-xl w-full glass p-12 rounded-[2.5rem] text-center">
+          <div className="max-w-xl w-full glass p-12 rounded-[2.5rem] text-center border-2 border-blue-500/10">
             <div className="relative inline-block mb-10">
               <div className="w-24 h-24 bg-blue-500/10 rounded-full flex items-center justify-center">
                  <Clock className="w-12 h-12 text-blue-500 animate-pulse" />
@@ -183,26 +203,26 @@ const App: React.FC = () => {
             </div>
             <h2 className="text-4xl font-bold font-heading mb-4">Pending Authorization</h2>
             <p className="text-slate-400 text-lg mb-8 leading-relaxed">
-              Your profile has been synchronized. To ensure club security, an administrator must review your application.
+              Welcome, <span className="text-white font-bold">{currentUser.fullName}</span>. Your profile is synced. An administrator must now authorize your access to the mechatronics terminal.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left mb-10">
-               <div className={`p-4 rounded-2xl border transition-all ${currentUser.emailVerified ? 'bg-green-500/10 border-green-500/30' : 'bg-slate-900 border-slate-800'}`}>
-                  <div className="flex items-center space-x-3 mb-2">
-                    <CheckCircle className={`w-5 h-5 ${currentUser.emailVerified ? 'text-green-500' : 'text-slate-600'}`} />
-                    <span className="font-bold text-sm">Email Verification</span>
+               <div className={`p-5 rounded-[1.5rem] border transition-all ${currentUser.emailVerified ? 'bg-green-500/10 border-green-500/20' : 'bg-slate-900 border-slate-800'}`}>
+                  <div className="flex items-center space-x-3 mb-3">
+                    <CheckCircle className={`w-5 h-5 ${currentUser.emailVerified ? 'text-green-400' : 'text-slate-700'}`} />
+                    <span className="font-bold text-xs uppercase tracking-widest text-slate-200">Email Sync</span>
                   </div>
-                  <p className="text-xs text-slate-500">{currentUser.emailVerified ? 'Protocol completed.' : 'Check your inbox for the link.'}</p>
+                  <p className="text-[10px] text-slate-500 font-medium tracking-tight leading-relaxed">{currentUser.emailVerified ? 'Verification protocol successful.' : 'Protocol pending. Please check your secure email port for a link.'}</p>
                </div>
-               <div className={`p-4 rounded-2xl border transition-all ${currentUser.status === UserStatus.ACTIVE ? 'bg-green-500/10 border-green-500/30' : 'bg-slate-900 border-slate-800'}`}>
-                  <div className="flex items-center space-x-3 mb-2">
-                    <CheckCircle className={`w-5 h-5 ${currentUser.status === UserStatus.ACTIVE ? 'text-green-500' : 'text-slate-600'}`} />
-                    <span className="font-bold text-sm">Admin Approval</span>
+               <div className={`p-5 rounded-[1.5rem] border transition-all ${currentUser.approved ? 'bg-green-500/10 border-green-500/20' : 'bg-slate-900 border-slate-800'}`}>
+                  <div className="flex items-center space-x-3 mb-3">
+                    <CheckCircle className={`w-5 h-5 ${currentUser.approved ? 'text-green-400' : 'text-slate-700'}`} />
+                    <span className="font-bold text-xs uppercase tracking-widest text-slate-200">Admin Approval</span>
                   </div>
-                  <p className="text-xs text-slate-500">Wait for manually assigned role status.</p>
+                  <p className="text-[10px] text-slate-500 font-medium tracking-tight leading-relaxed">Awaiting manual clearance from a Hub Administrator.</p>
                </div>
             </div>
-            <button onClick={() => hubService.logout()} className="px-8 py-3 bg-white/5 hover:bg-white/10 rounded-xl font-bold text-sm transition-all">
-              Sign Out & Exit Terminal
+            <button onClick={() => hubService.logout()} className="px-10 py-3.5 bg-white/5 hover:bg-red-500/10 text-slate-400 hover:text-red-400 rounded-xl font-bold text-xs uppercase tracking-[0.2em] transition-all border border-white/5">
+              Disconnect Terminal
             </button>
           </div>
         </div>

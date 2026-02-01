@@ -3,46 +3,75 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // Helper function to check if user is an admin
-    // Added exists check to prevent crash if doc is missing during evaluation
+    // --- HELPERS ---
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isRootAdmin() {
+      return request.auth.uid == 'Dg8CXp0orYUdaM7ZrcPftItjjwf2';
+    }
+
+    function isApproved() {
+      return isAuthenticated() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
+    }
+
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
     function isAdmin() {
-      return request.auth != null && (
-        request.auth.uid == 'Dg8CXp0orYUdaM7ZrcPftItjjwf2' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN')
-      );
+      return isRootAdmin() || (isApproved() && getRole() == 'ADMIN');
     }
 
     function isSecretary() {
-      return request.auth != null && 
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'SECRETARY';
+      return isApproved() && getRole() == 'SECRETARY';
     }
 
+    function isStaff() {
+      return isAdmin() || isSecretary();
+    }
+
+    // --- COLLECTIONS ---
+
     match /users/{userId} {
-      allow read: if request.auth != null;
-      // Allow users to update their own profile (e.g. initial setup) or Admins to approve
-      allow write: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+      allow delete: if isRootAdmin();
     }
 
     match /projects/{projectId} {
-      allow read: if request.auth != null;
+      allow read: if isApproved();
       allow write: if isAdmin();
     }
 
+    match /teams/{teamId} {
+      allow read: if isApproved();
+      allow write: if isStaff();
+    }
+
     match /tasks/{taskId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin() || isSecretary();
+      allow read: if isApproved();
+      allow write: if isStaff();
+    }
+
+    match /messages/{messageId} {
+      allow read: if isApproved();
+      allow create: if isApproved();
     }
 
     match /attendance/{docId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin() || isSecretary();
+      allow read: if isApproved();
+      allow write: if isStaff();
     }
     
     match /meetings/{meetingId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin() || isSecretary();
+      allow read: if isApproved();
+      allow write: if isStaff();
     }
   }
 }
